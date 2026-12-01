@@ -1,0 +1,33 @@
+name: matrix-dynamic-test
+on:
+  push:
+    branches:
+      - test-matrix-concurrency
+  workflow_dispatch:
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Generate matrix from config
+        id: gen
+        run: |
+          MATRIX=$(node -e "const r=require('./test-config/repos.json').repos; console.log(JSON.stringify({repo:r}))")
+          echo "matrix=$MATRIX" >> $GITHUB_OUTPUT
+      - name: Show matrix
+        env:
+          MATRIX: ${{ steps.gen.outputs.matrix }}
+        run: echo "matrix=$MATRIX"
+  scan:
+    needs: setup
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - name: Echo only
+        run: echo "DYNAMIC_JOB repo=${{ matrix.repo }} idx=${{ strategy.job-index }}"
