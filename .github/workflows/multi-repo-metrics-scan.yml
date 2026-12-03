@@ -91,7 +91,7 @@ jobs:
       - name: checkout-no-ref
         uses: actions/checkout@v4
         with:
-          repository: openlibing-test/openlibing-metrics-test # 公开仓，免 token
+          repository: openlibing-test/ut-coverage-gh-issue280 # different repo, public, no token, NO ref
           path: no-ref-checkout
       - name: report
         run: |
