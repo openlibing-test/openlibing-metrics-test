@@ -48,6 +48,7 @@ jobs:
           repository: ${{ matrix.repo }}
           ref: ${{ matrix.branch }}
           path: ${{ matrix.path }}
+          token: ${{ secrets.ROBOT_TOKEN }}
 
       - name: inspect-attribution
         run: |
