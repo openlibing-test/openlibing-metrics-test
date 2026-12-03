@@ -85,7 +85,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: marker
-        run: echo "=== default-branch-native: checkout WITHOUT ref ==="
+        run: |
+          echo "=== default-branch-native checkout WITHOUT ref ==="
       - name: checkout-no-ref
         uses: actions/checkout@v4
         with:
