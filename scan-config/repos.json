@@ -1,0 +1,19 @@
+{
+  "repos": [
+    {
+      "repo": "openlibing-test/code-metrics-action",
+      "branch": "github-actions-adaptation",
+      "path": "code-metrics-action"
+    },
+    {
+      "repo": "openlibing-test/openlibing-metrics-test",
+      "branch": "main",
+      "path": "openlibing-metrics-test"
+    },
+    {
+      "repo": "openlibing-test/ut-coverage-gh-issue280",
+      "branch": "main",
+      "path": "ut-coverage-gh-issue280"
+    }
+  ]
+}

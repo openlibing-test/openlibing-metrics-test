@@ -1,0 +1,99 @@
+# E2E 实测：统一 CI 仓多仓批量代码度量扫描 —— GitHub 动态矩阵形态（repos.json + setup + fromJSON）
+# 关联设计：spec/code-metrics-action/task_design/multi-repo-batch-scan/code-metrics-action-workflow-supplement.yml
+# 插件 v1.0.7 未发布，扫描步为 simulate 形态（inspect-attribution + simulate-scan-report）；
+# Phase 3 正式 E2E 时仅替换 uses 扫描步，其余结构即生产模板。
+# 本 run 同时验证：完整 repos.json（repo/branch/path）、fromJSON 展开、跨私有/公开仓 checkout、
+# 默认分支运行时解析（git ls-remote --symref + actions/checkout 免 ref 原生回退，见 default-branch-native job）。
+name: multi-repo-metrics-scan
+
+on:
+  push:
+    branches: [test-multi-repo-dynamic]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.parse.outputs.matrix }}
+    steps:
+      - name: checkout-ci-repo
+        uses: actions/checkout@v4 # 检出本 CI 仓，读 scan-config/repos.json
+      - name: parse-repos
+        id: parse
+        run: |
+          MATRIX=$(node -e "const cfg=require('./scan-config/repos.json'); const re=/^[\w.-]+\/[\w.-]+$/, br=/^[\w.\/-]+$/, pa=/^[\w.-]+$/; cfg.repos.forEach(r=>{if(!re.test(r.repo)||!br.test(r.branch)||!pa.test(r.path)) throw new Error('invalid repo/branch/path: '+JSON.stringify(r))}); process.stdout.write(JSON.stringify({include:cfg.repos.map(r=>({repo:r.repo, branch:r.branch, path:r.path}))}))")
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "Parsed repos.json: $(echo $MATRIX | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).include.length))") entries"
+
+  metrics-scan:
+    needs: setup
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # 单仓失败不中断其余仓
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      # marker 首步：日志定位仓库的主通道
+      - name: marker
+        run: echo "=== code-metrics repo=${{ matrix.repo }} branch=${{ matrix.branch }} path=${{ matrix.path }} ==="
+
+      # token 统一传 ROBOT_TOKEN：对公开仓同样有效，私仓（如 code-metrics-action 镜像）必需
+      - name: checkout-target
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.branch }}
+          path: ${{ matrix.path }}
+
+      - name: inspect-attribution
+        run: |
+          echo "== workspace root =="
+          ls -1
+          echo "== target repo git facts (path=${{ matrix.path }}) =="
+          git -C "${{ matrix.path }}" remote get-url origin
+          echo "branch_git=$(git -C '${{ matrix.path }}' rev-parse --abbrev-ref HEAD)"
+          echo "commit_git=$(git -C '${{ matrix.path }}' rev-parse HEAD)"
+          echo "== platform context (CI repo) =="
+          echo "GITHUB_REPOSITORY=$GITHUB_REPOSITORY"
+          echo "GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_RUN_NUMBER=$GITHUB_RUN_NUMBER"
+          echo "GITHUB_WORKFLOW=$GITHUB_WORKFLOW"
+          echo "GITHUB_SHA=$GITHUB_SHA"
+
+      # 默认分支运行时解析（协议级、匿名可用）——回答「工作流脚本能否获取指定仓默认分支」
+      - name: probe-default-branch
+        run: |
+          echo "== git ls-remote --symref (default branch of ${{ matrix.repo }}) =="
+          git ls-remote --symref "https://github.com/${{ matrix.repo }}.git" HEAD | head -2
+          echo "== cross-platform: gitcode.com default branch probe =="
+          git ls-remote --symref https://gitcode.com/openlibing/code-metrics-action.git HEAD | head -2
+
+      # v1.0.7 上报字段来源对照（simulate；正式版由 uses 步完成真实上报）
+      - name: simulate-scan-report
+        run: |
+          echo "== v1.0.7 attribution mapping (simulate) =="
+          echo "gitUrl      <- repo-url input   = https://github.com/${{ matrix.repo }}.git"
+          echo "branchName  <- repo-branch      = ${{ matrix.branch }}"
+          echo "commitId    <- rev-parse HEAD   = $(git -C '${{ matrix.path }}' rev-parse HEAD)"
+          echo "sourceDir   <- scan-root        = ${{ matrix.path }} (缺省 = basename(repo-url))"
+
+  # GitHub actions/checkout@v4 免 ref 原生行为：跨仓 checkout 不传 ref → 检出目标仓默认分支
+  default-branch-native:
+    runs-on: ubuntu-latest
+    steps:
+      - name: marker
+        run: echo "=== default-branch-native: checkout WITHOUT ref ==="
+      - name: checkout-no-ref
+        uses: actions/checkout@v4
+        with:
+          repository: openlibing-test/openlibing-metrics-test # 公开仓，免 token
+          path: no-ref-checkout
+      - name: report
+        run: |
+          echo "== what did no-ref checkout get =="
+          git -C no-ref-checkout log -1 --format="commit=%H refs=%D"
+          git -C no-ref-checkout symbolic-ref --short HEAD || echo "(detached HEAD)"
+          git -C no-ref-checkout remote get-url origin
